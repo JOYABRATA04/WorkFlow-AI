@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     mysql_user: str = "workflow_user"
     mysql_password: SecretStr = SecretStr("")
     mysql_database: str = "workflow_ai"
+    demo_login_enabled: bool = True
     gemini_api_key: SecretStr = SecretStr("")
     llm_model: str = "gemini-3.5-flash-lite"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"

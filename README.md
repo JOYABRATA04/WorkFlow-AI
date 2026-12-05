@@ -1,6 +1,6 @@
 # WorkFlow AI
 
-WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check.
+WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets.
 
 ## Local prerequisites
 
@@ -37,7 +37,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE
     ON workflow_ai.* TO 'workflow_user'@'127.0.0.1';
 ```
 
-Set `MYSQL_PASSWORD` in `backend/.env`. Update `MYSQL_HOST` and `MYSQL_PORT` there if your local server uses a different address. Phase 1 creates the `system_metadata` table and its schema version row.
+Set `MYSQL_PASSWORD` in `backend/.env`. Update `MYSQL_HOST` and `MYSQL_PORT` there if your local server uses a different address. The base schema creates the `system_metadata` table. Apply the Phase 2 migration and seed data as the database administrator. Existing Phase 1 workspaces can start with these two commands.
+
+```sh
+mysql -u root -p workflow_ai < database/migrations/002_business.sql
+mysql -u root -p workflow_ai < database/seed.sql
+```
+
+The seed adds five fictional employees and leaves existing balances intact. It seeds the current year in Asia/Kolkata. If you want to test a request that spans two years, both years need balances.
 
 ## 3. Configure Gemini for the optional live check
 
@@ -84,7 +91,52 @@ From `frontend/`, run the TypeScript and production build checks.
 npm run build
 ```
 
-The Phase 1 dashboard is for service readiness. Employee records, document ingestion, grounded chat, and confirmed workflows are subsequent phases.
+## Phase 2 business API
+
+The services run independently of Gemini. Use the **Authentication**, **Employees**, **Leave**, and **Tickets** sections of the [API docs](http://127.0.0.1:8000/docs), or call the endpoints under `/api/v1`.
+
+| Method and path | Operation |
+| --- | --- |
+| `GET /auth/demo-employees` | List available fictional employee identities |
+| `POST /auth/demo-login` | Get a bearer token using a demo identity, for example `{"employee_code":"EMP001"}` |
+| `DELETE /auth/session` | Revoke the current bearer token |
+| `GET /employees/me` | Read your profile and manager details |
+| `GET /leave/balance` | Read your balances, optionally filtered by `year` and `leave_type` |
+| `GET /leave/requests` | List your leave requests, optionally filtered by `status` |
+| `POST /leave/requests` | Submit a confirmed leave request |
+| `GET /tickets` | List your support tickets, optionally filtered by `status` |
+| `POST /tickets` | Submit a confirmed support ticket |
+
+Use the login token with Swagger’s **Authorize** button or as `Authorization: Bearer <token>`. Protected endpoints take employee identity from the session. Demo login switches among the fictional employees without passwords, and sessions expire after eight hours. Set `DEMO_LOGIN_ENABLED=false` to disable the demo login and demo session access.
+
+Leave submissions require `leave_type`, ISO dates `start_date` and `end_date`, `reason`, and `confirmed: true`. Workdays are Monday through Friday in Asia/Kolkata. Both date endpoints must be workdays. Casual leave requires three workdays of notice, counting the request date if it is a workday and excluding the first day of leave. Pending and approved requests block overlaps across leave types. A pending request reserves its workdays against the balance for each affected year. Available days are total minus used and reserved days. Earned leave reports up to five available days as eligible for carry-forward. Public holidays and year-end transfers are outside the current leave rules.
+
+Tickets require `category` (`it`, `hr`, `operations`), `priority` (`low`, `medium`, `high`, `urgent`), `subject`, `description`, and `confirmed: true`.
+
+### Run the MySQL integration tests
+
+The integration suite resets records in the dedicated `workflow_ai_test` schema. Create that schema after initializing the main database and grant the project user access to it. Run these statements as the MySQL administrator.
+
+```sql
+CREATE DATABASE IF NOT EXISTS workflow_ai_test
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS workflow_ai_test.system_metadata LIKE workflow_ai.system_metadata;
+INSERT INTO workflow_ai_test.system_metadata (meta_key, meta_value)
+VALUES ('schema_version', '1.0') ON DUPLICATE KEY UPDATE meta_key = 'schema_version';
+GRANT SELECT, INSERT, UPDATE, DELETE
+    ON workflow_ai_test.* TO 'workflow_user'@'127.0.0.1';
+```
+
+Apply the migration to the test database, then run the suite inside the virtual environment.
+
+```sh
+mysql -u root -p workflow_ai_test < database/migrations/002_business.sql
+cd backend
+source .venv/bin/activate
+WORKFLOW_RUN_MYSQL_TESTS=1 python -m pytest -q
+```
+
+The tests cover bearer sessions, employee isolation, confirmed writes, date and balance validation, transaction rollback, and concurrent leave reservations.
 
 ## Restart the database in this workspace
 

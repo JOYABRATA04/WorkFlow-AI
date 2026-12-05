@@ -3,20 +3,29 @@ from sqlalchemy.engine import URL
 
 from app.config import settings
 
-engine = create_engine(
-    URL.create(
-        "mysql+pymysql",
-        username=settings.mysql_user,
-        password=settings.mysql_password.get_secret_value(),
-        host=settings.mysql_host,
-        port=settings.mysql_port,
-        database=settings.mysql_database,
-        query={"charset": "utf8mb4"},
-    ),
-    pool_pre_ping=True,
-    pool_recycle=1800,
-    connect_args={"connect_timeout": 3, "read_timeout": 5, "write_timeout": 5},
-)
+def create_mysql_engine(database: str):
+    return create_engine(
+        URL.create(
+            "mysql+pymysql",
+            username=settings.mysql_user,
+            password=settings.mysql_password.get_secret_value(),
+            host=settings.mysql_host,
+            port=settings.mysql_port,
+            database=database,
+            query={"charset": "utf8mb4"},
+        ),
+        pool_pre_ping=True,
+        pool_recycle=1800,
+        connect_args={
+            "connect_timeout": 3,
+            "read_timeout": 5,
+            "write_timeout": 5,
+            "init_command": "SET time_zone = '+00:00'",
+        },
+    )
+
+
+engine = create_mysql_engine(settings.mysql_database)
 
 
 def check_database() -> dict:
