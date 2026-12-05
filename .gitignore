@@ -1,0 +1,13 @@
+.DS_Store
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+backend/storage/
+frontend/.npm-cache/
+frontend/node_modules/
+frontend/dist/
+
+# Local assignment references
+/Assignment_DDL Labs.pdf
+/DDL_Labs_Chat_Conversation.md

@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+:root {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  color: #1a2240;
+  background: #f6f7fb;
+  font-synthesis: none;
+}
+
+.app-header { background: white; border-bottom: 1px solid #e1e5f0; }
+.header-inner { max-width: 52rem; padding: 1rem 1.25rem; margin: auto; display: flex; align-items: center; gap: .75rem; font-weight: 700; }
+.brand-icon, .service-icon { display: grid; place-items: center; flex: 0 0 auto; border-radius: .65rem; }
+.brand-icon { width: 2.25rem; height: 2.25rem; color: white; background: #4e43ad; }
+main { max-width: 52rem; margin: auto; padding: clamp(2rem, 7vw, 4rem) 1.25rem 3rem; }
+.page-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.75rem; }
+h1 { font-size: clamp(1.9rem, 5vw, 2.65rem); font-weight: 730; letter-spacing: -.045em; line-height: 1.1; }
+.page-heading p { margin-top: .55rem; color: #505a76; }
+button { display: flex; align-items: center; justify-content: center; gap: .55rem; min-height: 2.75rem; padding: .55rem 1rem; border: 1px solid #d6daea; border-radius: .65rem; background: white; cursor: pointer; font-weight: 650; }
+button:hover:enabled { border-color: #7669cf; color: #463ba7; }
+button:focus-visible { outline: 2px solid #4e43ad; outline-offset: 3px; }
+button:disabled { opacity: .62; cursor: wait; }
+.summary { display: flex; gap: .7rem; align-items: center; padding: .9rem 1rem; border-radius: .75rem; background: #ffefd7; color: #713f12; }
+.summary--ready { background: #e1f5eb; color: #155f47; }
+.summary h2 { font-size: 1rem; font-weight: 700; }
+.summary p { margin-top: .2rem; font-size: .875rem; }
+.services { margin: 1rem 0 0; padding: 0; list-style: none; background: white; border: 1px solid #e1e5f0; border-radius: .9rem; }
+.service-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .85rem; align-items: center; padding: .9rem 1rem; }
+.service-row + .service-row { border-top: 1px solid #ebedf5; }
+.service-icon { width: 2.45rem; height: 2.45rem; background: #eeebfb; color: #5146a7; }
+.service-copy h3 { font-weight: 700; }
+.service-copy p, .note { color: #505a76; font-size: .875rem; }
+.service-detail { overflow-wrap: anywhere; }
+.badge { padding: .25rem .6rem; border-radius: 999px; background: #edf0f7; color: #4c5770; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.badge--connected, .badge--running { background: #e1f5eb; color: #155f47; }
+.badge--configured { background: #e8ecff; color: #39328d; }
+.badge--not_configured, .badge--disconnected { background: #ffefd7; color: #713f12; }
+.note { margin-top: 1rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+}
