@@ -1,9 +1,9 @@
 from datetime import UTC
 
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 from app import repositories
-from app.business_schemas import Ticket, TicketCreate, TicketStatus
+from app.business_schemas import Ticket, TicketCreate, TicketInput, TicketStatus
 from app.services.errors import AuthenticationRequired, InvalidRequest
 
 
@@ -15,10 +15,13 @@ class TicketService:
         if not ticket.confirmed:
             raise InvalidRequest("Confirm the ticket before submitting it.")
         with self.engine.begin() as db:
-            if not repositories.lock_active_employee(db, employee_id):
-                raise AuthenticationRequired("The employee is no longer active.")
-            row = repositories.add_ticket(db, employee_id, ticket)
-            return Ticket.model_validate({**row, "created_at": row.created_at.replace(tzinfo=UTC)})
+            return self.submit(db, employee_id, ticket)
+
+    def submit(self, db: Connection, employee_id: int, ticket: TicketInput) -> Ticket:
+        if not repositories.lock_active_employee(db, employee_id):
+            raise AuthenticationRequired("The employee is no longer active.")
+        row = repositories.add_ticket(db, employee_id, ticket)
+        return Ticket.model_validate({**row, "created_at": row.created_at.replace(tzinfo=UTC)})
 
     def list(self, employee_id: int, status: TicketStatus | None = None) -> list[Ticket]:
         with self.engine.connect() as db:

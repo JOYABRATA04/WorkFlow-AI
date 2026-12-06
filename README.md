@@ -1,6 +1,6 @@
 # WorkFlow AI
 
-WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets. Phase 3 adds document ingestion and cited knowledge retrieval. Phase 4 adds grounded chat and controlled tools.
+WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets. Phase 3 adds document ingestion and cited knowledge retrieval. Phase 4 adds grounded chat and controlled tools. Phase 5 adds confirmed leave and ticket workflows.
 
 ## Local prerequisites
 
@@ -44,11 +44,12 @@ mysql -u root -p workflow_ai < database/migrations/002_business.sql
 mysql -u root -p workflow_ai < database/seed.sql
 ```
 
-Apply the document and chat migrations after the business schema. Existing Phase 3 workspaces only need the chat migration.
+Apply the document, chat, and workflow migrations after the business schema. Existing Phase 4 workspaces can apply the workflow migration directly.
 
 ```sh
 mysql -u root -p workflow_ai < database/migrations/003_documents.sql
 mysql -u root -p workflow_ai < database/migrations/004_chat.sql
+mysql -u root -p workflow_ai < database/migrations/005_workflow.sql
 ```
 
 The seed adds five fictional employees and leaves existing balances intact. It seeds the current year in Asia/Kolkata. If you want to test a request that spans two years, both years need balances.
@@ -140,6 +141,7 @@ Apply the migration to the test database, then run the suite inside the virtual 
 mysql -u root -p workflow_ai_test < database/migrations/002_business.sql
 mysql -u root -p workflow_ai_test < database/migrations/003_documents.sql
 mysql -u root -p workflow_ai_test < database/migrations/004_chat.sql
+mysql -u root -p workflow_ai_test < database/migrations/005_workflow.sql
 cd backend
 source .venv/bin/activate
 WORKFLOW_RUN_MYSQL_TESTS=1 python -m pytest -q
@@ -186,7 +188,7 @@ Knowledge search uses local embeddings. Chat uses its eligible passages as polic
 
 ## Phase 4 grounded chat
 
-Configure the Gemini free-plan key in `backend/.env`, apply migration `004_chat.sql`, start the API, and seed the five sample policies. In the [API docs](http://127.0.0.1:8000/docs), sign in as `EMP001` and authorize with the bearer token.
+Configure the Gemini free-plan key in `backend/.env`, apply the database migrations, start the API, and seed the five sample policies. In the [API docs](http://127.0.0.1:8000/docs), sign in as `EMP001` and authorize with the bearer token.
 
 | Method and path | Purpose |
 | --- | --- |
@@ -209,10 +211,26 @@ Gemini chooses tools with validated inputs. It selects citation IDs and record r
 | `get_leave_balance` | Read current balances and carry-forward eligibility |
 | `list_my_requests` | List the signed-in employee's open requests |
 | `draft_email` | Prepare an unsent draft addressed to the employee's manager |
-| `create_leave_request` | Validate dates and preview the leave request |
-| `create_ticket` | Validate inputs and preview the support ticket |
+| `create_leave_request` | Check dates, notice, overlaps, and balance, then prepare a leave proposal |
+| `create_ticket` | Validate inputs and prepare a support ticket proposal |
 
-Chat-based submission and confirmation are Phase 5. Phase 4's automated tests use a scripted model with test MySQL and ChromaDB. Live provider access through `POST /api/v1/chat` requires the configured key.
+The automated chat tests use a scripted model with isolated MySQL and ChromaDB. Live chat uses the configured Gemini key.
+
+## Phase 5 workflow automation
+
+In the [API docs](http://127.0.0.1:8000/docs#/Workflow%20actions), authorize as a demo employee and send a chat message asking to create a ticket or take leave. Include the leave type, both dates, and reason for leave. For a ticket, include category, priority, subject, and description. The chat response supplies the proposal ID and its full payload in `proposals`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/actions/{action_id}` | Read your proposal, current status, and result |
+| `POST /api/v1/actions/{action_id}/confirm` | Confirm the displayed payload and return the committed request or ticket with its draft |
+| `POST /api/v1/actions/{action_id}/cancel` | Cancel your pending proposal |
+
+The two POST endpoints accept an empty body or `{}`. The proposal ID is the idempotency key for confirmation. Repeating a successful confirmation returns the original result, even when requests arrive concurrently. Repeating cancellation returns the current cancelled result. Chat messages provide context and proposals. The authenticated confirmation endpoint authorizes the write.
+
+Proposals expire after 15 minutes. Confirmation rechecks dates, notice, overlaps, and balance before creating leave. A successful leave confirmation creates a pending leave request and reserves its working days in the same transaction. A successful ticket confirmation creates an open ticket. A stale proposal is marked invalid. Unconfirmed, cancelled, expired, and invalid proposals leave business records and balances intact.
+
+Confirmation saves an unsent email draft addressed to the employee's manager when one is configured. The subject and body reference the committed record ID. Action details and conversation history show the current proposal status and saved draft. Confirmation and cancellation run independently of Gemini.
 
 ## Restart the database in this workspace
 

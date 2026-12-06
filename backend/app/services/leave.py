@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 from app import repositories
 from app.business_schemas import LeaveBalance, LeaveCreate, LeaveInput, LeaveRequest, LeaveStatus, LeaveType
@@ -67,22 +67,37 @@ class LeaveService:
         if not leave.confirmed:
             raise InvalidRequest("Confirm the leave request before submitting it.")
         with self.engine.begin() as db:
-            # The employee row serializes requests across leave types and balance years.
-            if not repositories.lock_active_employee(db, employee_id):
-                raise AuthenticationRequired("The employee is no longer active.")
-            days_by_year = validate_dates(leave, today if today is not None else company_today())
-            if repositories.has_overlapping_leave(db, employee_id, leave.start_date, leave.end_date):
-                raise RequestConflict("This leave overlaps an existing pending or approved request.")
-            for year, days in days_by_year.items():
-                available = repositories.lock_available_days(db, employee_id, leave.leave_type, year)
-                if available is None:
-                    raise RequestConflict(f"No {leave.leave_type} leave balance is configured for {year}.")
-                if available < days:
-                    raise RequestConflict(f"Only {available} {leave.leave_type} leave day(s) are available in {year}.")
-            for year, days in days_by_year.items():
-                repositories.reserve_leave(db, employee_id, leave.leave_type, year, days)
-            row = repositories.add_leave_request(db, employee_id, leave, sum(days_by_year.values()))
-            return LeaveRequest.model_validate({**row, "created_at": row.created_at.replace(tzinfo=UTC)})
+            return self.submit(db, employee_id, leave, today=today)
+
+    def preview(self, employee_id: int, leave: LeaveInput, *, today: date | None = None) -> int:
+        with self.engine.connect() as db:
+            return sum(self._check(db, employee_id, leave, today, lock_balance=False).values())
+
+    def submit(
+        self, db: Connection, employee_id: int, leave: LeaveInput, *, today: date | None = None,
+    ) -> LeaveRequest:
+        # Serializes leave requests for one employee across leave types and balance years.
+        if not repositories.lock_active_employee(db, employee_id):
+            raise AuthenticationRequired("The employee is no longer active.")
+        days_by_year = self._check(db, employee_id, leave, today, lock_balance=True)
+        for year, days in days_by_year.items():
+            repositories.reserve_leave(db, employee_id, leave.leave_type, year, days)
+        row = repositories.add_leave_request(db, employee_id, leave, sum(days_by_year.values()))
+        return LeaveRequest.model_validate({**row, "created_at": row.created_at.replace(tzinfo=UTC)})
+
+    def _check(
+        self, db: Connection, employee_id: int, leave: LeaveInput, today: date | None, *, lock_balance: bool,
+    ) -> dict[int, int]:
+        days_by_year = validate_dates(leave, today if today is not None else company_today())
+        if repositories.has_overlapping_leave(db, employee_id, leave.start_date, leave.end_date):
+            raise RequestConflict("This leave overlaps an existing pending or approved request.")
+        for year, days in days_by_year.items():
+            available = repositories.available_days(db, employee_id, leave.leave_type, year, lock=lock_balance)
+            if available is None:
+                raise RequestConflict(f"No {leave.leave_type} leave balance is configured for {year}.")
+            if available < days:
+                raise RequestConflict(f"Only {available} {leave.leave_type} leave day(s) are available in {year}.")
+        return days_by_year
 
     def requests(self, employee_id: int, status: LeaveStatus | None = None) -> list[LeaveRequest]:
         with self.engine.connect() as db:

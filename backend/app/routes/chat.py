@@ -1,12 +1,10 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
-from sqlalchemy.engine import RowMapping
-
 from app.agent.tools import ToolContext
 from app.business_schemas import EmployeeProfile
 from app.chat_schemas import ChatInput, ChatResponse, ConversationDetail, ConversationSummary
-from app.routes.business import Database, EmployeeID, active_employee
+from app.routes.business import Database, Employee, EmployeeID
 from app.routes.documents import Documents
 from app.services.chat import ChatService
 from app.services.leave import LeaveService
@@ -20,7 +18,6 @@ def chat_service(db: Database) -> ChatService:
 
 
 Chat = Annotated[ChatService, Depends(chat_service)]
-Employee = Annotated[RowMapping, Depends(active_employee)]
 
 
 @router.post("/chat")

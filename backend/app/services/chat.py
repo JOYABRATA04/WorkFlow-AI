@@ -7,11 +7,13 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import chat_repository as history
+from app import workflow_repository as actions
 from app.agent.llm import GeminiAgentModel, create_gemini_client
 from app.agent.runtime import AgentModel, run_agent
 from app.agent.tools import ToolContext, build_registry
 from app.chat_schemas import ChatInput, ChatResponse, ConversationDetail, ConversationSummary
 from app.services.errors import ServiceUnavailable
+from app.services.workflow import stage_actions
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,16 @@ class ChatService:
     def detail(self, employee_id: int, conversation_id: int, limit: int) -> ConversationDetail:
         with self.engine.connect() as db:
             conversation = history.summary(history.conversation(db, employee_id, conversation_id))
-            return ConversationDetail(**conversation.model_dump(), messages=history.messages(db, conversation_id, limit))
+            messages = history.messages(db, conversation_id, limit)
+            current = actions.get_many(db, employee_id, [
+                proposal.id for message in messages if message.result is not None for proposal in message.result.proposals
+            ])
+            for message in messages:
+                if message.result is not None:
+                    message.result.proposals = [
+                        current[proposal.id] for proposal in message.result.proposals if proposal.id in current
+                    ]
+            return ConversationDetail(**conversation.model_dump(), messages=messages)
 
     def send(self, context: ToolContext, payload: ChatInput) -> ChatResponse:
         with self.engine.begin() as db:
@@ -61,6 +72,8 @@ class ChatService:
             with self.model() as provider:
                 answer = run_agent(provider, build_registry(context), past, payload.message, audit)
             with self.engine.begin() as db:
+                history.conversation(db, context.employee_id, conversation_id, lock=True)
+                answer.proposals = stage_actions(db, context.employee_id, conversation_id, message_id, answer.candidates)
                 assistant_id = history.finish_turn(db, conversation_id, message_id, answer)
                 tool_calls = history.tool_logs(db, [message_id]).get(message_id, [])
         except Exception:

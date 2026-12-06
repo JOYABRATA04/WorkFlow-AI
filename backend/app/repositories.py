@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 from sqlalchemy import Connection, text
 
-from app.business_schemas import LeaveInput, LeaveStatus, LeaveType, TicketCreate, TicketStatus
+from app.business_schemas import LeaveInput, LeaveStatus, LeaveType, TicketInput, TicketStatus
 
 PROFILE_COLUMNS = """
     employee.id, employee.employee_code, employee.name, employee.email,
@@ -68,12 +68,18 @@ def leave_balances(db: Connection, employee_id: int, year: int, leave_type: Leav
     """), {"employee_id": employee_id, "year": year, "leave_type": leave_type}).mappings().all()
 
 
-def lock_available_days(db: Connection, employee_id: int, leave_type: LeaveType, year: int):
-    return db.execute(text("""
+def available_days(
+    db: Connection, employee_id: int, leave_type: LeaveType, year: int, *, lock: bool,
+):
+    query = """
         SELECT total_days - used_days - reserved_days FROM leave_balances
         WHERE employee_id = :employee_id AND leave_type = :leave_type AND leave_year = :year
-        FOR UPDATE
-    """), {"employee_id": employee_id, "leave_type": leave_type, "year": year}).scalar_one_or_none()
+    """
+    if lock:
+        query += " FOR UPDATE"
+    return db.execute(text(query), {
+        "employee_id": employee_id, "leave_type": leave_type, "year": year,
+    }).scalar_one_or_none()
 
 
 def reserve_leave(db: Connection, employee_id: int, leave_type: LeaveType, year: int, days: int):
@@ -115,7 +121,7 @@ def leave_requests(db: Connection, employee_id: int, status: LeaveStatus | None)
     """), {"employee_id": employee_id, "status": status}).mappings().all()
 
 
-def add_ticket(db: Connection, employee_id: int, ticket: TicketCreate):
+def add_ticket(db: Connection, employee_id: int, ticket: TicketInput):
     result = db.execute(text("""
         INSERT INTO tickets (employee_id, category, priority, subject, description)
         VALUES (:employee_id, :category, :priority, :subject, :description)

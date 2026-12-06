@@ -46,7 +46,10 @@ def active_employee(db: Database, token: BearerToken) -> RowMapping:
     return AuthService(db).current_employee(token)
 
 
-def active_employee_id(employee: Annotated[RowMapping, Depends(active_employee)]) -> int:
+Employee = Annotated[RowMapping, Depends(active_employee)]
+
+
+def active_employee_id(employee: Employee) -> int:
     return employee.id
 
 
@@ -91,7 +94,7 @@ def logout(db: Database, token: BearerToken) -> None:
 
 
 @router.get("/employees/me", tags=["Employees"])
-def my_profile(employee: Annotated[RowMapping, Depends(active_employee)]) -> EmployeeProfile:
+def my_profile(employee: Employee) -> EmployeeProfile:
     return EmployeeProfile.model_validate(employee)
 
 

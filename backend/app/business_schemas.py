@@ -97,3 +97,10 @@ class Ticket(BaseModel):
     description: str
     status: TicketStatus
     created_at: datetime
+
+
+class EmailDraft(BaseModel):
+    recipient_name: str
+    recipient_email: str
+    subject: str
+    body: str

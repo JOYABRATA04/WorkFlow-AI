@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
 
 import chromadb
 import pytest
@@ -13,7 +13,9 @@ from chromadb.config import Settings as ChromaSettings
 from fastapi.testclient import TestClient
 from google.genai import types
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
+from app import workflow_repository
 from app.config import settings
 from app.main import app
 from app.rag.document_index import DocumentIndex
@@ -73,9 +75,11 @@ def responses(history):
 @pytest.fixture
 def environment(db_engine, tmp_path, monkeypatch):
     from app.agent import tools
+    from app.services import leave
 
     monkeypatch.setattr(settings, "demo_login_enabled", True)
     monkeypatch.setattr(tools, "company_today", lambda: date(2026, 12, 7))
+    monkeypatch.setattr(leave, "company_today", lambda: date(2026, 12, 7))
     model = ScriptedModel()
     chroma = chromadb.PersistentClient(
         path=str(tmp_path / "chat-chroma"), settings=ChromaSettings(anonymized_telemetry=False),
@@ -198,8 +202,9 @@ def test_registry_guards_previews_and_email_draft(environment):
     ])
     result = send(api, employee, "Preview leave and a ticket and draft an email.").raise_for_status().json()
     assert [log["status"] for log in result["tool_calls"]] == ["rejected"] * 3 + ["succeeded"] * 5
-    assert "No ticket was submitted" in result["answer"]
-    assert "No leave request was submitted" in result["answer"]
+    assert len(result["proposals"]) == 2
+    assert all(action["status"] == "pending" for action in result["proposals"])
+    assert "Review the proposal and confirm" in result["answer"]
     assert result["email_drafts"][0]["recipient_name"] == "Vikram"
     assert "Private reason" not in json.dumps(result["tool_calls"])
     assert "May I borrow" not in json.dumps(result["tool_calls"])
@@ -269,3 +274,165 @@ def test_simultaneous_messages_cannot_race_conversation_history(environment):
 
     messages = api.get(f"/api/v1/conversations/{conversation_id}", headers=employee).json()["messages"]
     assert [item["content"] for item in messages if item["role"] == "user"] == ["Question", "First follow-up"]
+
+
+TICKET_PAYLOAD = {
+    "category": "it", "priority": "medium", "subject": "Laptop charger",
+    "description": "Laptop cannot charge.",
+}
+LEAVE_PAYLOAD = {
+    "leave_type": "casual", "start_date": "2026-12-10", "end_date": "2026-12-11",
+    "reason": "Personal commitments",
+}
+
+
+def propose(api, model, headers, kind, payload, *, duplicate=False):
+    tool = "create_leave_request" if kind == "leave" else "create_ticket"
+    tool_calls = [(tool, payload)] * (2 if duplicate else 1)
+    record_ids = ["r1", "r2"] if duplicate else ["r1"]
+    model.steps.extend([calls(*tool_calls), answer(record_ids=record_ids)])
+    return send(api, headers, f"Prepare this {kind} action.").raise_for_status().json()
+
+
+def casual_balance(api, headers):
+    return api.get("/api/v1/leave/balance?leave_type=casual", headers=headers).raise_for_status().json()[0]
+
+
+def test_confirmed_leave_reserves_once_and_history_shows_result(environment):
+    api, model, _ = environment
+    employee, coworker = login(api, "EMP001"), login(api, "EMP002")
+    response = propose(api, model, employee, "leave", LEAVE_PAYLOAD)
+    proposal, = response["proposals"]
+    action = f"/api/v1/actions/{proposal['id']}"
+    assert proposal["proposal"]["working_days"] == 2
+    assert casual_balance(api, employee)["available_days"] == 8
+    assert api.get("/api/v1/leave/requests", headers=employee).json() == []
+    assert api.get(action).status_code == 401
+    assert api.get(action, headers=coworker).status_code == 404
+    assert api.post(action + "/confirm", headers=coworker).status_code == 404
+    assert api.post(action + "/cancel", headers=coworker).status_code == 404
+    assert api.post(action + "/confirm", headers=employee, json={"start_date": "2026-12-14"}).status_code == 422
+
+    confirmation = api.post(action + "/confirm", headers=employee).raise_for_status().json()
+    assert confirmation["status"] == "confirmed"
+    result = confirmation["result"]
+    leave_id = result["leave_request"]["id"]
+    assert result["leave_request"]["status"] == "pending"
+    assert result["email_draft"]["recipient_name"] == "Vikram"
+    assert f"#{leave_id}" in result["email_draft"]["body"]
+    assert api.post(action + "/confirm", headers=employee).json() == confirmation
+    assert api.post(action + "/cancel", headers=employee).status_code == 409
+    assert api.get("/api/v1/leave/requests", headers=employee).json() == [result["leave_request"]]
+    assert casual_balance(api, employee)["available_days"] == 6
+    assert casual_balance(api, employee)["reserved_days"] == 2
+
+    history = api.get(
+        f"/api/v1/conversations/{response['conversation_id']}", headers=employee,
+    ).raise_for_status().json()["messages"]
+    assert history[-1]["result"]["proposals"] == [confirmation]
+
+
+def test_concurrent_ticket_confirmation_creates_one_ticket_and_draft(environment):
+    api, model, _ = environment
+    employee = login(api, "EMP001")
+    response = propose(api, model, employee, "ticket", TICKET_PAYLOAD, duplicate=True)
+    proposal, = response["proposals"]
+    path = f"/api/v1/actions/{proposal['id']}/confirm"
+    assert api.get("/api/v1/tickets", headers=employee).json() == []
+    barrier = Barrier(2, timeout=10)
+
+    def confirm():
+        barrier.wait()
+        return api.post(path, headers=employee, json={}).raise_for_status().json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(lambda _: confirm(), range(2)))
+    assert first == second
+    assert first["status"] == "confirmed"
+    ticket = first["result"]["ticket"]
+    assert api.get("/api/v1/tickets", headers=employee).json() == [ticket]
+    assert f"#{ticket['id']}" in first["result"]["email_draft"]["subject"]
+
+
+@pytest.mark.parametrize(("terminal", "kind"), [("cancelled", "leave"), ("expired", "ticket")])
+def test_cancelled_and_expired_proposals_leave_business_records_intact(environment, db_engine, terminal, kind):
+    api, model, _ = environment
+    employee = login(api, "EMP001")
+    response = propose(api, model, employee, kind, LEAVE_PAYLOAD if kind == "leave" else TICKET_PAYLOAD)
+    proposal, = response["proposals"]
+    action = f"/api/v1/actions/{proposal['id']}"
+    if terminal == "cancelled":
+        result = api.post(action + "/cancel", headers=employee).raise_for_status().json()
+        assert api.post(action + "/cancel", headers=employee).json() == result
+    else:
+        with db_engine.begin() as db:
+            db.execute(text("""
+                UPDATE workflow_actions SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND
+                WHERE id = :id
+            """), {"id": proposal["id"]})
+        assert api.get(action, headers=employee).json()["status"] == "expired"
+
+    assert api.post(action + "/confirm", headers=employee).status_code == 409
+    assert api.get(action, headers=employee).json()["status"] == terminal
+    assert api.get("/api/v1/tickets", headers=employee).json() == []
+    assert api.get("/api/v1/leave/requests", headers=employee).json() == []
+    assert casual_balance(api, employee)["reserved_days"] == 0
+    with db_engine.connect() as db:
+        assert db.execute(text("SELECT status FROM workflow_actions WHERE id=:id"), {"id": proposal["id"]}).scalar_one() == terminal
+
+
+def test_invalid_and_stale_leave_never_reserve_again(environment):
+    api, model, _ = environment
+    employee = login(api, "EMP003")
+    for invalid, expected in (
+        ({**LEAVE_PAYLOAD, "start_date": "2026-12-04"}, "past"),
+        ({**LEAVE_PAYLOAD, "end_date": "2026-12-14"}, "Only 2 casual"),
+    ):
+        reply = propose(api, model, employee, "leave", invalid)
+        assert reply["proposals"] == []
+        assert expected in reply["answer"]
+    assert casual_balance(api, employee)["reserved_days"] == 0
+
+    first = propose(api, model, employee, "leave", LEAVE_PAYLOAD)["proposals"][0]["id"]
+    later = {**LEAVE_PAYLOAD, "start_date": "2026-12-14", "end_date": "2026-12-15"}
+    second = propose(api, model, employee, "leave", later)["proposals"][0]["id"]
+    assert casual_balance(api, employee)["available_days"] == 2
+    assert api.post(f"/api/v1/actions/{first}/confirm", headers=employee).status_code == 200
+    assert api.post(f"/api/v1/actions/{second}/confirm", headers=employee).status_code == 409
+    assert api.get(f"/api/v1/actions/{second}", headers=employee).json()["status"] == "invalid"
+    assert casual_balance(api, employee)["reserved_days"] == 2
+    assert len(api.get("/api/v1/leave/requests", headers=employee).json()) == 1
+
+
+def test_failure_saving_confirmation_rolls_back_request_and_reservation(environment, monkeypatch):
+    api, model, _ = environment
+    employee = login(api, "EMP001")
+    response = propose(api, model, employee, "leave", LEAVE_PAYLOAD)
+    action = f"/api/v1/actions/{response['proposals'][0]['id']}"
+    persist = workflow_repository.resolve
+
+    def unavailable(*_args, **_kwargs):
+        raise OperationalError("private statement", {}, RuntimeError("simulated transaction failure"))
+
+    monkeypatch.setattr(workflow_repository, "resolve", unavailable)
+    assert api.post(action + "/confirm", headers=employee).status_code == 503
+    assert api.get(action, headers=employee).json()["status"] == "pending"
+    assert casual_balance(api, employee)["reserved_days"] == 0
+    assert api.get("/api/v1/leave/requests", headers=employee).json() == []
+
+    monkeypatch.setattr(workflow_repository, "resolve", persist)
+    assert api.post(action + "/confirm", headers=employee).status_code == 200
+    assert casual_balance(api, employee)["reserved_days"] == 2
+    assert len(api.get("/api/v1/leave/requests", headers=employee).json()) == 1
+
+
+def test_chat_cannot_confirm_a_pending_action(environment):
+    api, model, _ = environment
+    employee = login(api, "EMP001")
+    reply = propose(api, model, employee, "ticket", TICKET_PAYLOAD)
+    proposal, = reply["proposals"]
+    model.steps.extend([calls(("confirm_action", {"id": proposal["id"]})), answer("unsupported")])
+    follow_up = send(api, employee, "Confirm it", reply["conversation_id"]).raise_for_status().json()
+    assert follow_up["tool_calls"][0]["status"] == "rejected"
+    assert api.get(f"/api/v1/actions/{proposal['id']}", headers=employee).json()["status"] == "pending"
+    assert api.get("/api/v1/tickets", headers=employee).json() == []

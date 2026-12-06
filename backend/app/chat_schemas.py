@@ -3,8 +3,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.business_schemas import BusinessInput
+from app.business_schemas import BusinessInput, EmailDraft
 from app.document_schemas import Citation
+from app.workflow_schemas import ActionProposal
 
 AnswerStatus = Literal["answered", "clarification", "unsupported", "insufficient_evidence"]
 
@@ -14,18 +15,12 @@ class ChatInput(BusinessInput):
     conversation_id: Annotated[int, Field(gt=0)] | None = None
 
 
-class EmailDraft(BaseModel):
-    recipient_name: str
-    recipient_email: str
-    subject: str
-    body: str
-
-
 class ChatAnswer(BaseModel):
     status: AnswerStatus
     answer: str
     citations: list[Citation] = Field(default_factory=list)
     email_drafts: list[EmailDraft] = Field(default_factory=list)
+    proposals: list[ActionProposal] = Field(default_factory=list)
 
 
 class ToolCallLog(BaseModel):

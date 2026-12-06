@@ -4,13 +4,13 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints
 
-from app.business_schemas import BusinessInput, EmployeeProfile, LeaveInput, LeaveType, TicketInput
-from app.chat_schemas import EmailDraft
+from app.business_schemas import BusinessInput, EmailDraft, EmployeeProfile, LeaveInput, LeaveType, TicketInput
 from app.document_schemas import Citation
 from app.services.documents import DocumentService
 from app.services.errors import InvalidRequest
-from app.services.leave import LeaveService, company_today, validate_dates
+from app.services.leave import LeaveService, company_today
 from app.services.tickets import TicketService
+from app.workflow_schemas import ActionCandidate, LeaveCandidate, TicketCandidate
 
 
 class SearchInput(BusinessInput):
@@ -42,6 +42,7 @@ class ToolResult:
     citations: list[Citation] = field(default_factory=list)
     draft: EmailDraft | None = None
     audit_output: dict | None = None
+    proposal: ActionCandidate | None = None
 
 
 @dataclass(frozen=True)
@@ -127,17 +128,19 @@ def build_registry(context: ToolContext) -> dict[str, Tool]:
         )
 
     def leave_preview(data: LeaveInput) -> ToolResult:
-        days = sum(validate_dates(data, company_today()).values())
+        days = context.leave.preview(context.employee_id, data, today=company_today())
         return ToolResult(
-            {"status": "preview_only", "working_days": days, "leave_type": data.leave_type},
+            {"status": "ready_for_confirmation", "working_days": days, "leave_type": data.leave_type},
             f"Leave preview: {days} working day(s) of {data.leave_type} leave "
-            f"from {data.start_date} to {data.end_date}. No leave request was submitted.",
+            f"from {data.start_date} to {data.end_date}. Review the proposal and confirm to submit it.",
+            proposal=LeaveCandidate(payload=data, working_days=days),
         )
 
     def ticket_preview(data: TicketInput) -> ToolResult:
         return ToolResult(
-            {"status": "preview_only", "category": data.category, "priority": data.priority},
-            f"Ticket preview: {data.category}, {data.priority} priority, {data.subject}. No ticket was submitted.",
+            {"status": "ready_for_confirmation", "category": data.category, "priority": data.priority},
+            f"Ticket preview: {data.category}, {data.priority} priority, {data.subject}. Review the proposal and confirm to submit it.",
+            proposal=TicketCandidate(payload=data),
         )
 
     return {
@@ -156,11 +159,11 @@ def build_registry(context: ToolContext) -> dict[str, Tool]:
             DraftInput, draft, frozenset({"subject", "body"}),
         ),
         "create_leave_request": Tool(
-            "Preview leave with ISO YYYY-MM-DD dates, type, and reason only. This tool never submits leave.",
+            "Prepare a leave proposal with ISO YYYY-MM-DD dates, type, and reason. The employee confirms it separately.",
             LeaveInput, leave_preview, frozenset({"reason"}),
         ),
         "create_ticket": Tool(
-            "Preview a support ticket only. Require its category, priority, subject, and description. Never submits a ticket.",
+            "Prepare a ticket proposal with category, priority, subject, and description. The employee confirms it separately.",
             TicketInput, ticket_preview, frozenset({"subject", "description"}),
         ),
     }
