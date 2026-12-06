@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[1]
@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     chroma_db_path: Path = Path("storage/chroma_db")
     chroma_collection: str = "company_knowledge"
+    rag_max_distance: float = Field(default=0.60, ge=0, le=2)
     frontend_url: str = "http://localhost:5173"
 
     @property

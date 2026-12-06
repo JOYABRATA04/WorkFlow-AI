@@ -16,3 +16,15 @@ class AuthenticationRequired(BusinessError):
 
 class DemoLoginDisabled(BusinessError):
     pass
+
+
+class Forbidden(BusinessError):
+    pass
+
+
+class NotFound(BusinessError):
+    pass
+
+
+class ServiceUnavailable(BusinessError):
+    pass

@@ -15,7 +15,8 @@ from app.business_schemas import (
 from app.database import engine
 from app.services.auth import AuthService
 from app.services.errors import (
-    AuthenticationRequired, BusinessError, DemoLoginDisabled, InvalidRequest, RequestConflict,
+    AuthenticationRequired, BusinessError, DemoLoginDisabled, Forbidden, InvalidRequest, NotFound,
+    RequestConflict, ServiceUnavailable,
 )
 from app.services.leave import LeaveService, company_today
 from app.services.tickets import TicketService
@@ -55,6 +56,9 @@ ERROR_STATUSES = {
     InvalidRequest: 400,
     AuthenticationRequired: 401,
     DemoLoginDisabled: 403,
+    Forbidden: 403,
+    NotFound: 404,
+    ServiceUnavailable: 503,
     RequestConflict: 409,
 }
 

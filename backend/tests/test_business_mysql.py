@@ -1,7 +1,6 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
-from pathlib import Path
 from threading import Barrier
 
 import pytest
@@ -12,7 +11,6 @@ from sqlalchemy.exc import OperationalError
 from app import repositories
 from app.business_schemas import LeaveCreate
 from app.config import settings
-from app.database import create_mysql_engine
 from app.main import app
 from app.routes import business
 from app.services import leave as leave_module
@@ -23,32 +21,7 @@ pytestmark = pytest.mark.skipif(
     os.getenv("WORKFLOW_RUN_MYSQL_TESTS") != "1",
     reason="Requires the dedicated MySQL workflow_ai_test database.",
 )
-DATABASE_DIR = Path(__file__).resolve().parents[2] / "database"
 TODAY = date(2026, 12, 7)
-
-
-def seed(db):
-    for statement in (DATABASE_DIR / "seed.sql").read_text().split(";"):
-        if statement.strip():
-            db.exec_driver_sql(statement)
-
-
-@pytest.fixture
-def db_engine():
-    test_engine = create_mysql_engine("workflow_ai_test")
-    try:
-        with test_engine.connect() as db:
-            assert db.execute(text("SELECT DATABASE()")).scalar_one() == "workflow_ai_test"
-            for table in ("employee_sessions", "tickets", "leave_requests", "leave_balances", "employees"):
-                if table == "employees":
-                    db.exec_driver_sql("UPDATE employees SET manager_id = NULL")
-                db.exec_driver_sql(f"DELETE FROM {table}")
-            db.commit()
-            db.exec_driver_sql("SET @seed_year = 2026")
-            seed(db)
-        yield test_engine
-    finally:
-        test_engine.dispose()
 
 
 @pytest.fixture
@@ -99,7 +72,7 @@ def test_login_profile_expiry_logout_and_demo_switch(client, db_engine, monkeypa
     assert client.get("/api/v1/auth/demo-employees").status_code == 403
 
 
-def test_confirmed_leave_reserves_leave_and_blocks_duplicates(client, db_engine):
+def test_confirmed_leave_reserves_leave_and_blocks_duplicates(client, db_engine, seed_database):
     headers = login(client, "EMP001")
     other_headers = login(client, "EMP002")
     balance_url = "/api/v1/leave/balance?leave_type=casual"
@@ -129,7 +102,7 @@ def test_confirmed_leave_reserves_leave_and_blocks_duplicates(client, db_engine)
     assert client.get(request_url, headers=other_headers).json() == []
 
     with db_engine.connect() as db:
-        seed(db)
+        seed_database(db)
     balance = client.get(balance_url, headers=headers).json()[0]
     assert (balance["used_days"], balance["reserved_days"], balance["available_days"]) == (4, 2, 6)
     assert client.get(balance_url, headers=other_headers).json()[0]["available_days"] == 4

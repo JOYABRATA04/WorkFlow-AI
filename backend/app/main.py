@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.config import settings
 from app.routes.business import handle_business_error, handle_database_error
 from app.routes.business import router as business_router
+from app.routes.documents import router as documents_router
 from app.routes.health import router as health_router
 from app.services.errors import BusinessError
 
@@ -12,13 +13,14 @@ app = FastAPI(title=settings.app_name, version=settings.app_version)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_url],
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 app.add_exception_handler(BusinessError, handle_business_error)
 app.add_exception_handler(SQLAlchemyError, handle_database_error)
 app.include_router(health_router)
 app.include_router(business_router)
+app.include_router(documents_router)
 
 
 @app.get("/")

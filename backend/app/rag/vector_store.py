@@ -29,7 +29,7 @@ def get_collection():
         )
 
 
-def search_collection(collection, query: str, top_k: int = 5) -> dict:
+def search_collection(collection, query: str, top_k: int = 5, *, where=None) -> dict:
     if top_k < 1:
         raise ValueError("top_k must be positive.")
     count = collection.count()
@@ -38,6 +38,7 @@ def search_collection(collection, query: str, top_k: int = 5) -> dict:
     return collection.query(
         query_embeddings=[embed_query(query)],
         n_results=min(top_k, count),
+        where=where,
         include=["documents", "metadatas", "distances"],
     )
 

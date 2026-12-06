@@ -1,6 +1,6 @@
 # WorkFlow AI
 
-WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets.
+WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets. Phase 3 adds document ingestion and cited knowledge retrieval.
 
 ## Local prerequisites
 
@@ -42,6 +42,12 @@ Set `MYSQL_PASSWORD` in `backend/.env`. Update `MYSQL_HOST` and `MYSQL_PORT` the
 ```sh
 mysql -u root -p workflow_ai < database/migrations/002_business.sql
 mysql -u root -p workflow_ai < database/seed.sql
+```
+
+Apply the Phase 3 migration after the business schema. Existing Phase 2 workspaces only need this command.
+
+```sh
+mysql -u root -p workflow_ai < database/migrations/003_documents.sql
 ```
 
 The seed adds five fictional employees and leaves existing balances intact. It seeds the current year in Asia/Kolkata. If you want to test a request that spans two years, both years need balances.
@@ -131,12 +137,50 @@ Apply the migration to the test database, then run the suite inside the virtual 
 
 ```sh
 mysql -u root -p workflow_ai_test < database/migrations/002_business.sql
+mysql -u root -p workflow_ai_test < database/migrations/003_documents.sql
 cd backend
 source .venv/bin/activate
 WORKFLOW_RUN_MYSQL_TESTS=1 python -m pytest -q
 ```
 
 The tests cover bearer sessions, employee isolation, confirmed writes, date and balance validation, transaction rollback, and concurrent leave reservations.
+
+## Phase 3 knowledge base
+
+Start FastAPI and seed the five fictional policies from a terminal inside `backend/`.
+
+```sh
+source .venv/bin/activate
+python -m scripts.seed_documents
+```
+
+The seed uses the same upload API as the [API docs](http://127.0.0.1:8000/docs). It leaves active policies in place and retries policies with a failed initial upload. The separate `sample_documents/live_upload/remote_work.md` fixture is ready for a live upload demonstration.
+
+| Method and path | Access | Operation |
+| --- | --- | --- |
+| `GET /api/v1/documents` | Admin | List documents with their active and latest version status |
+| `POST /api/v1/documents` | Admin | Upload multipart field `file` |
+| `PUT /api/v1/documents/{document_id}` | Admin | Replace a document using multipart field `file` |
+| `DELETE /api/v1/documents/{document_id}` | Admin | Remove the document from search |
+| `GET /api/v1/knowledge/search?query=...&top_k=5` | Employee | Retrieve passages with citation IDs, filenames, page or section, available line ranges, and cosine distance |
+
+Sign in as `EMP005` to manage documents. Any authenticated demo employee can search the shared company policies. Try “What is the domestic hotel limit?” to retrieve the Travel and Reimbursement passage. An empty citations array means the search found no passage within the distance cutoff.
+
+Uploads accept PDF, DOCX, UTF-8 TXT, and Markdown up to 5 MiB. PDFs need a text layer and can contain up to 200 pages. The service keeps extracted passages and version metadata, including the original filename and SHA-256 hash. It processes the uploaded file in the request and discards the raw upload after parsing. Once all vectors and passages are ready, MySQL activates the new version. Failed replacements leave the previous version searchable. Deletion removes the document from search and attempts vector cleanup. Retired version records and extracted passages remain in MySQL.
+
+### Retrieval settings and evaluation
+
+The default is section- or page-aware chunking with up to 200 MiniLM tokenizer tokens and 40 tokens of overlap. Search takes up to five results within a cosine distance of 0.60, configurable through `RAG_MAX_DISTANCE`. The Phase 3 evaluator uses exact cosine distance over normalized embeddings from the five sample policies.
+
+```sh
+cd backend
+source .venv/bin/activate
+python -m scripts.evaluate_retrieval
+```
+
+The 120/24, 160/32, and 200/40 chunking configurations produced the same 11 chunks on this short corpus. At a cutoff of 0.60 both top-k 3 and 5 found evidence for all five calibration questions and returned no results for the three unsupported ones. At 0.65 there was one false positive. The selected 200/40 and top-k 5 configuration at 0.60 found the expected evidence for six of six held-out questions and returned no results for the three unsupported ones. An evidence hit requires a passage containing the expected fact. [MiniLM model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), [Chroma collection configuration](https://cookbook.chromadb.dev/core/collections/)
+
+Phase 3 uses local embeddings and does not call Gemini. The endpoints return passages for Phase 4 to use when composing grounded answers.
 
 ## Restart the database in this workspace
 
