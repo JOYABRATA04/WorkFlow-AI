@@ -121,8 +121,12 @@ def answer_from_plan(raw: str, citations: dict[str, Citation], records: dict[str
 
     sections = [citation_text(citation) for citation in selected]
     sections.extend(record.text for record in selected_records if record.text)
+    proposal_sources = {
+        source.id: source for record in selected_records if record.proposal for source in record.citations
+    }
+    sources = {citation.id: citation for citation in selected} | proposal_sources
     return AgentAnswer(
-        status="answered", answer="\n\n".join(sections), citations=selected,
+        status="answered", answer="\n\n".join(sections), citations=list(sources.values()),
         email_drafts=[record.draft for record in selected_records if record.draft],
         candidates=[record.proposal for record in selected_records if record.proposal],
     )

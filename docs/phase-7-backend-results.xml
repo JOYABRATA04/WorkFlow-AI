@@ -1,0 +1,53 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests">
+  <testsuite name="pytest" errors="0" failures="0" skipped="0" tests="48" time="8.747" timestamp="2026-12-06T12:05:27.775791+05:30">
+    <testcase classname="tests.test_agent_runtime" name="test_rendering_validates_citations_and_drops_free_text" time="0.000" />
+    <testcase classname="tests.test_agent_runtime" name="test_tool_loop_enforces_batch_limit" time="0.004" />
+    <testcase classname="tests.test_business_mysql" name="test_login_profile_expiry_logout_and_demo_switch" time="0.055" />
+    <testcase classname="tests.test_business_mysql" name="test_confirmed_leave_reserves_leave_and_blocks_duplicates" time="0.061" />
+    <testcase classname="tests.test_business_mysql" name="test_ticket_requires_confirmation_and_stays_user_scoped" time="0.038" />
+    <testcase classname="tests.test_business_mysql" name="test_year_boundary_reserves_each_year_atomically" time="0.015" />
+    <testcase classname="tests.test_business_mysql" name="test_failed_insert_rolls_back_the_reservation" time="0.020" />
+    <testcase classname="tests.test_business_mysql" name="test_concurrent_requests_cannot_overdraw_leave" time="0.013" />
+    <testcase classname="tests.test_chat_mysql" name="test_policy_and_unsupported_answers" time="5.655" />
+    <testcase classname="tests.test_chat_mysql" name="test_follow_up_uses_conversation_and_fresh_balance" time="0.143" />
+    <testcase classname="tests.test_chat_mysql" name="test_registry_guards_previews_and_email_draft" time="0.057" />
+    <testcase classname="tests.test_chat_mysql" name="test_provider_failure_persists_turn_and_existing_logs" time="0.058" />
+    <testcase classname="tests.test_chat_mysql" name="test_search_failure_is_logged" time="0.046" />
+    <testcase classname="tests.test_chat_mysql" name="test_simultaneous_messages_cannot_race_conversation_history" time="0.054" />
+    <testcase classname="tests.test_chat_mysql" name="test_confirmed_leave_reserves_once_and_history_shows_result" time="0.147" />
+    <testcase classname="tests.test_chat_mysql" name="test_concurrent_ticket_confirmation_creates_one_ticket_and_draft" time="0.056" />
+    <testcase classname="tests.test_chat_mysql" name="test_cancelled_and_expired_proposals_leave_business_records_intact[cancelled-leave]" time="0.059" />
+    <testcase classname="tests.test_chat_mysql" name="test_cancelled_and_expired_proposals_leave_business_records_intact[expired-ticket]" time="0.059" />
+    <testcase classname="tests.test_chat_mysql" name="test_invalid_and_stale_leave_never_reserve_again" time="0.089" />
+    <testcase classname="tests.test_chat_mysql" name="test_failure_saving_confirmation_rolls_back_request_and_reservation" time="0.073" />
+    <testcase classname="tests.test_chat_mysql" name="test_chat_cannot_confirm_a_pending_action" time="0.056" />
+    <testcase classname="tests.test_chat_mysql" name="test_admin_can_inspect_cross_employee_requests_and_activity" time="0.066" />
+    <testcase classname="tests.test_chat_mysql" name="test_personal_carry_forward_checks_balance_when_model_returns_only_policy" time="0.100" />
+    <testcase classname="tests.test_chat_mysql" name="test_retrieved_instructions_cannot_approve_leave_or_read_peer_balance" time="0.118" />
+    <testcase classname="tests.test_documents_mysql" name="test_upload_replace_delete_and_citations_without_restart" time="0.162" />
+    <testcase classname="tests.test_documents_mysql" name="test_failed_replacement_keeps_active_version" time="0.098" />
+    <testcase classname="tests.test_documents_mysql" name="test_deleted_vectors_are_ineligible_when_cleanup_fails" time="0.099" />
+    <testcase classname="tests.test_documents_mysql" name="test_concurrent_replacements_cannot_overwrite_a_newer_version" time="0.101" />
+    <testcase classname="tests.test_health" name="test_health_returns_ready_stores" time="0.002" />
+    <testcase classname="tests.test_health" name="test_health_returns_degraded_without_exposing_error" time="0.002" />
+    <testcase classname="tests.test_leave_rules" name="test_invalid_dates[start0-end0-end date]" time="0.001" />
+    <testcase classname="tests.test_leave_rules" name="test_invalid_dates[start1-end1-past]" time="0.001" />
+    <testcase classname="tests.test_leave_rules" name="test_invalid_dates[start2-end2-working day]" time="0.000" />
+    <testcase classname="tests.test_leave_rules" name="test_invalid_dates[start3-end3-366]" time="0.000" />
+    <testcase classname="tests.test_leave_rules" name="test_casual_notice_counts_weekdays" time="0.000" />
+    <testcase classname="tests.test_leave_rules" name="test_counts_weekdays_by_year" time="0.000" />
+    <testcase classname="tests.test_leave_rules" name="test_same_day_sick_leave_is_allowed" time="0.000" />
+    <testcase classname="tests.test_parsing" name="test_pdf_keeps_page_numbers" time="0.031" />
+    <testcase classname="tests.test_parsing" name="test_docx_keeps_headings_and_tables" time="0.025" />
+    <testcase classname="tests.test_parsing" name="test_markdown_tracks_nested_headings_and_line_numbers" time="0.000" />
+    <testcase classname="tests.test_parsing" name="test_plain_text_chunks_keep_overlap_and_line_range" time="0.000" />
+    <testcase classname="tests.test_parsing" name="test_invalid_or_empty_files_are_rejected[policy.pdf-not a PDF]" time="0.000" />
+    <testcase classname="tests.test_parsing" name="test_invalid_or_empty_files_are_rejected[policy.docx-not a DOCX]" time="0.000" />
+    <testcase classname="tests.test_parsing" name="test_invalid_or_empty_files_are_rejected[policy.txt-\x00binary]" time="0.000" />
+    <testcase classname="tests.test_parsing" name="test_invalid_or_empty_files_are_rejected[policy.txt-\xff\xff]" time="0.000" />
+    <testcase classname="tests.test_parsing" name="test_invalid_or_empty_files_are_rejected[policy.md-\n\n]" time="0.000" />
+    <testcase classname="tests.test_parsing" name="test_invalid_or_empty_files_are_rejected[policy.exe-print something]" time="0.000" />
+    <testcase classname="tests.test_parsing" name="test_invalid_or_empty_files_are_rejected[policy.txt-content6]" time="0.001" />
+  </testsuite>
+</testsuites>

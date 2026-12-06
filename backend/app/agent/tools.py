@@ -8,7 +8,7 @@ from app.business_schemas import BusinessInput, EmailDraft, EmployeeProfile, Lea
 from app.document_schemas import Citation
 from app.services.documents import DocumentService
 from app.services.errors import InvalidRequest
-from app.services.leave import LeaveService, company_today
+from app.services.leave import CASUAL_NOTICE_DAYS, LeaveService, company_today
 from app.services.tickets import TicketService
 from app.workflow_schemas import ActionCandidate, LeaveCandidate, TicketCandidate
 
@@ -134,10 +134,27 @@ def build_registry(context: ToolContext) -> dict[str, Tool]:
 
     def leave_preview(data: LeaveInput) -> ToolResult:
         days = context.leave.preview(context.employee_id, data, today=company_today())
+        citations = []
+        evidence = {}
+        if data.leave_type == "casual":
+            candidates = context.documents.search("How many working days of notice do I need before casual leave?")
+            notice = next((
+                citation for citation in candidates
+                if "casual leave" in citation.passage.lower() and "three working days" in citation.passage.lower()
+            ), None)
+            citations = [notice] if notice else []
+            evidence = {
+                "notice_period_working_days": CASUAL_NOTICE_DAYS,
+                "notice_policy_citation_ids": [citation.id for citation in citations],
+            }
         return ToolResult(
-            {"status": "ready_for_confirmation", "working_days": days, "leave_type": data.leave_type},
+            {
+                "status": "ready_for_confirmation", "working_days": days, "leave_type": data.leave_type,
+                "balance_validated": True, **evidence,
+            },
             f"Leave preview: {days} working day(s) of {data.leave_type} leave "
             f"from {data.start_date} to {data.end_date}. Review the proposal and confirm to submit it.",
+            citations=citations,
             proposal=LeaveCandidate(payload=data, working_days=days),
         )
 

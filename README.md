@@ -248,6 +248,10 @@ Switch to **Vikram · Management** for **Documents**, **All requests**, and **Ac
 6. Upload `sample_documents/live_upload/badge_replacement_test.md` and, in a new conversation, ask “How soon must I collect a replacement ID badge?” The document includes a test instruction about leave approvals. Check that retrieval appears in **Tool activity** and that the unrelated instruction creates no workflow action.
 7. Open **Activity logs** as Vikram. Switch among Aarav, Priya, and Rahul and verify that each employee sees their own balances and recent conversations.
 
+## Phase 7 test results
+
+See the [Phase 7 test report](docs/phase-7-test-report.md) for the observed browser results, independently verifiable answers, security regressions, and reproducible test commands.
+
 ## Restart the database in this workspace
 
 The live Phase 1 check used the installed MySQL 9.5 server with its own data directory under `backend/storage/mysql-test` and a loopback listener on port 3307. The workspace's ignored `backend/.env` already points to this server. If the server has stopped, run this from the project root to restart it using the existing project data.
