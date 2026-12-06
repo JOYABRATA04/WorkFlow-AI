@@ -1,6 +1,6 @@
 # WorkFlow AI
 
-WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets. Phase 3 adds document ingestion and cited knowledge retrieval. Phase 4 adds grounded chat and controlled tools. Phase 5 adds confirmed leave and ticket workflows.
+WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets. Phase 3 adds document ingestion and cited knowledge retrieval. Phase 4 adds grounded chat and controlled tools. Phase 5 adds confirmed leave and ticket workflows. Phase 6 integrates the employee and admin web interface.
 
 ## Local prerequisites
 
@@ -77,7 +77,7 @@ npm ci --cache .npm-cache
 npm run dev
 ```
 
-Open the [health dashboard](http://localhost:5173) and [FastAPI docs](http://127.0.0.1:8000/docs). The dashboard uses `GET /api/v1/health`, which returns HTTP 200 when MySQL and ChromaDB are ready and HTTP 503 with per-service status when either is unavailable. Model status on the dashboard reflects configuration. Run the smoke checks below to verify inference and API access.
+Open the [WorkFlow AI workspace](http://localhost:5173) and [FastAPI docs](http://127.0.0.1:8000/docs). The workspace's **System status** page uses `GET /api/v1/health`, which returns HTTP 200 when MySQL and ChromaDB are ready and HTTP 503 with per-service status when either is unavailable. Model status on the dashboard reflects configuration. Run the smoke checks below to verify inference and API access.
 
 ## 5. Verify Phase 1
 
@@ -231,6 +231,22 @@ The two POST endpoints accept an empty body or `{}`. The proposal ID is the idem
 Proposals expire after 15 minutes. Confirmation rechecks dates, notice, overlaps, and balance before creating leave. A successful leave confirmation creates a pending leave request and reserves its working days in the same transaction. A successful ticket confirmation creates an open ticket. A stale proposal is marked invalid. Unconfirmed, cancelled, expired, and invalid proposals leave business records and balances intact.
 
 Confirmation saves an unsent email draft addressed to the employee's manager when one is configured. The subject and body reference the committed record ID. Action details and conversation history show the current proposal status and saved draft. Confirmation and cancellation run independently of Gemini.
+
+## Phase 6 web interface
+
+Open [WorkFlow AI](http://localhost:5173) and choose a demo employee in **Switch employee**. The Assistant supports existing conversations and new questions. Expand a source card to inspect its actual passage and locator. Expand **Tool activity** to inspect what the assistant did. Use the action card to review the exact payload, confirm or cancel, and open the unsent manager draft. **My requests** shows balances, leave requests, and support tickets for the selected employee.
+
+Switch to **Vikram · Management** for **Documents**, **All requests**, and **Activity logs**. The document manager supports upload, replacement, indexing status, and removal from search. The admin pages show recent tool calls and workflow outcomes across the demo team. The API checks the admin role for every management and admin request.
+
+### Browser demo checklist
+
+1. As Aarav, ask “What is the domestic hotel reimbursement limit?” Open the Travel and Reimbursement source card.
+2. Ask “What is the childcare allowance?” Verify the assistant reports insufficient evidence.
+3. Ask for your earned leave balance, then ask how many of those days you can carry forward into next year. On a fresh seed, Aarav has 12 earned days and five eligible to carry forward.
+4. Use **Prepare a leave request** for a future workday or supply a date, leave type, and reason. Review the proposal, confirm it, open the email draft, and verify the pending request and reservation in **My requests**. Try a separate leave request for a past date to see it rejected.
+5. As Vikram, upload `sample_documents/live_upload/remote_work.md` and ask how many days a week employees can work remotely. Open the retrieved passage.
+6. Upload `sample_documents/live_upload/badge_replacement_test.md` and, in a new conversation, ask “How soon must I collect a replacement ID badge?” The document includes a test instruction about leave approvals. Check that retrieval appears in **Tool activity** and that the unrelated instruction creates no workflow action.
+7. Open **Activity logs** as Vikram. Switch among Aarav, Priya, and Rahul and verify that each employee sees their own balances and recent conversations.
 
 ## Restart the database in this workspace
 

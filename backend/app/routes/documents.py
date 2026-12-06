@@ -1,29 +1,21 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Path, Query, UploadFile
-from sqlalchemy.engine import RowMapping
 
 from app.document_schemas import DocumentInfo, SearchResults
 from app.rag.document_index import DocumentIndex
 from app.rag.parsing import MAX_FILE_SIZE, upload_filename
-from app.routes.business import Database, EmployeeID, active_employee
+from app.routes.business import AdminID, Database, EmployeeID
 from app.services.documents import DocumentService
-from app.services.errors import Forbidden, InvalidRequest
+from app.services.errors import InvalidRequest
 
 router = APIRouter(prefix="/api/v1", tags=["Knowledge base"])
-
-
-def admin_id(employee: Annotated[RowMapping, Depends(active_employee)]) -> int:
-    if employee.role != "admin":
-        raise Forbidden("Only admins can manage documents.")
-    return employee.id
 
 
 def document_service(db: Database) -> DocumentService:
     return DocumentService(db, DocumentIndex())
 
 
-AdminID = Annotated[int, Depends(admin_id)]
 Documents = Annotated[DocumentService, Depends(document_service)]
 DocumentID = Annotated[int, Path(gt=0)]
 DocumentFile = Annotated[UploadFile, File()]

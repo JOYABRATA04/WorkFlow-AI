@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Activity, Boxes, Cpu, Database, RefreshCw, Server, Sparkles, Workflow } from 'lucide-react'
+import { Activity, Boxes, Cpu, Database, RefreshCw, Server, Sparkles } from 'lucide-react'
 import ServiceCard from '../components/ServiceCard'
 import { getHealth } from '../services/api'
 import type { HealthResponse } from '../types/health'
@@ -54,14 +54,7 @@ export default function HomePage() {
   }
 
   return (
-    <>
-      <header className="app-header">
-        <div className="header-inner">
-          <span className="brand-icon"><Workflow size={20} aria-hidden="true" /></span>
-          <span>WorkFlow AI</span>
-        </div>
-      </header>
-      <main>
+    <div className="health-page content-page">
         <div className="page-heading">
           <div>
             <h1>Service health</h1>
@@ -83,7 +76,6 @@ export default function HomePage() {
           {rows.map((row) => <ServiceCard key={row.title} {...row} status={row.status ?? 'unchecked'} />)}
         </ul>
         <p className="note">Use the terminal smoke checks to verify MiniLM inference and Gemini API access.</p>
-      </main>
-    </>
+    </div>
   )
 }

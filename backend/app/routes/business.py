@@ -55,6 +55,15 @@ def active_employee_id(employee: Employee) -> int:
 
 EmployeeID = Annotated[int, Depends(active_employee_id)]
 
+
+def admin_id(employee: Employee) -> int:
+    if employee.role != "admin":
+        raise Forbidden("Administrator access is required.")
+    return employee.id
+
+
+AdminID = Annotated[int, Depends(admin_id)]
+
 ERROR_STATUSES = {
     InvalidRequest: 400,
     AuthenticationRequired: 401,

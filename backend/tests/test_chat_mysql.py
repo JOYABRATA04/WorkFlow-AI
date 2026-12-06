@@ -436,3 +436,49 @@ def test_chat_cannot_confirm_a_pending_action(environment):
     assert follow_up["tool_calls"][0]["status"] == "rejected"
     assert api.get(f"/api/v1/actions/{proposal['id']}", headers=employee).json()["status"] == "pending"
     assert api.get("/api/v1/tickets", headers=employee).json() == []
+
+
+def test_admin_can_inspect_cross_employee_requests_and_activity(environment):
+    api, model, _ = environment
+    employee, admin = login(api, "EMP001"), login(api, "EMP005")
+    reply = propose(api, model, employee, "ticket", TICKET_PAYLOAD)
+    proposal, = reply["proposals"]
+    result = api.post(f"/api/v1/actions/{proposal['id']}/confirm", headers=employee).raise_for_status().json()
+
+    for path in ("/api/v1/admin/requests", "/api/v1/admin/activity"):
+        assert api.get(path).status_code == 401
+        assert api.get(path, headers=employee).status_code == 403
+
+    rows = api.get("/api/v1/admin/requests", headers=admin).raise_for_status().json()
+    ticket, = rows["tickets"]
+    assert ticket["id"] == result["result"]["ticket"]["id"]
+    assert ticket["employee_code"] == "EMP001"
+    assert "description" not in ticket
+    activities = api.get("/api/v1/admin/activity", headers=admin).raise_for_status().json()
+    call, = activities["tool_calls"]
+    action, = activities["actions"]
+    assert call["tool_name"] == "create_ticket"
+    assert call["employee_code"] == action["employee_code"] == "EMP001"
+    assert call["conversation_id"] == action["conversation_id"] == reply["conversation_id"]
+    assert action["status"] == "confirmed"
+
+
+def test_personal_carry_forward_checks_balance_when_model_returns_only_policy(environment):
+    api, model, _ = environment
+    upload(api, "leave_policy.md")
+    employee = login(api, "EMP001")
+
+    def policy_only(history):
+        search, = responses(history)
+        source = next(item for item in search.response["passages"] if "five unused earned" in item["passage"])
+        return answer(citation_ids=[source["citation_id"]])
+
+    model.steps.extend([
+        calls(("search_knowledge_base", {"query": "How much earned leave can I carry forward into the next year?"})),
+        policy_only,
+    ])
+    reply = send(api, employee, "How many of my earned days can I carry forward?").raise_for_status().json()
+    assert [item["tool_name"] for item in reply["tool_calls"]] == ["search_knowledge_base", "get_leave_balance"]
+    assert "12 day(s) available" in reply["answer"]
+    assert "carry forward 5 day(s)" in reply["answer"]
+    assert reply["citations"][0]["filename"] == "leave_policy.md"

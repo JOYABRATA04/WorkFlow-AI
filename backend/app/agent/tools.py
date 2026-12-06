@@ -71,7 +71,12 @@ def build_registry(context: ToolContext) -> dict[str, Tool]:
                 for item in citations
             ]},
             citations=citations,
-            audit_output={"citation_ids": [item.id for item in citations]},
+            audit_output={
+                "citation_ids": [item.id for item in citations],
+                "sources": [
+                    {"id": item.id, "filename": item.filename, "section": item.section} for item in citations
+                ],
+            },
         )
 
     def profile(_data: ProfileInput) -> ToolResult:

@@ -1,6 +1,6 @@
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Literal, Protocol
 
 from google.genai import types
@@ -28,6 +28,8 @@ CLARIFICATIONS = {
     "more_detail": "Could you give me a little more detail about what you need?",
 }
 logger = logging.getLogger(__name__)
+CARRY_FORWARD = re.compile(r"\b(?:carry[\s-]*(?:forward|over)|roll[\s-]*over)\b", re.IGNORECASE)
+PERSONAL_LEAVE = re.compile(r"\b(?:I|my|me|mine|those)\b", re.IGNORECASE)
 
 INSTRUCTIONS = """
 You are WorkFlow AI, an employee assistant for company policies, the signed-in employee's records,
@@ -81,6 +83,17 @@ def insufficient_answer() -> AgentAnswer:
     return AgentAnswer(status="insufficient_evidence", answer=INSUFFICIENT)
 
 
+def personal_carry_forward(message: str) -> bool:
+    if not CARRY_FORWARD.search(message) or not PERSONAL_LEAVE.search(message):
+        return False
+    # Historical and explicitly non-earned queries retain the year/type chosen by the agent.
+    return not re.search(r"\b(?:casual|sick|\d{4})\b", message, re.IGNORECASE)
+
+
+def citation_text(citation: Citation) -> str:
+    return f'“{citation.passage}” [{citation.id}]'
+
+
 def answer_from_plan(raw: str, citations: dict[str, Citation], records: dict[str, ToolResult]) -> AgentAnswer:
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", raw.strip(), flags=re.DOTALL)
     try:
@@ -106,13 +119,52 @@ def answer_from_plan(raw: str, citations: dict[str, Citation], records: dict[str
     if not selected and not selected_records:
         return insufficient_answer()
 
-    sections = [f'“{citation.passage}” [{citation.id}]' for citation in selected]
+    sections = [citation_text(citation) for citation in selected]
     sections.extend(record.text for record in selected_records if record.text)
     return AgentAnswer(
         status="answered", answer="\n\n".join(sections), citations=selected,
         email_drafts=[record.draft for record in selected_records if record.draft],
         candidates=[record.proposal for record in selected_records if record.proposal],
     )
+
+
+def complete_carry_forward(
+    answer: AgentAnswer, citations: dict[str, Citation], earned: ToolResult | None,
+    registry: dict[str, Tool], audit: Audit, remaining: int,
+) -> AgentAnswer:
+    def policy_from(evidence: Iterable[Citation]) -> Citation | None:
+        return next((
+            item for item in evidence
+            if CARRY_FORWARD.search(item.passage) and "earned leave" in item.passage.lower()
+        ), None)
+
+    policy = policy_from(answer.citations) or policy_from(citations.values())
+    if policy is None:
+        if remaining == 0:
+            return insufficient_answer()
+        result, _ = execute_tool(types.FunctionCall(name="search_knowledge_base", args={
+            "query": "How much unused earned leave can employees carry forward into the following year?",
+        }), registry, audit)
+        policy = policy_from(result.citations) if result else None
+        remaining -= 1
+    if policy is None:
+        return insufficient_answer()
+
+    if earned is None:
+        if remaining == 0:
+            return insufficient_answer()
+        earned, _ = execute_tool(types.FunctionCall(name="get_leave_balance", args={"leave_type": "earned"}), registry, audit)
+    if earned is None or not earned.text:
+        return insufficient_answer()
+
+    sections = [answer.answer]
+    sources = answer.citations
+    if policy.id not in {item.id for item in sources}:
+        sections.append(citation_text(policy))
+        sources = [*sources, policy]
+    if earned.text not in answer.answer:
+        sections.append(earned.text)
+    return answer.model_copy(update={"answer": "\n\n".join(sections), "citations": sources})
 
 
 def execute_tool(
@@ -163,8 +215,12 @@ def run_agent(
         for name, tool in registry.items()
     ]
     instructions = f"{INSTRUCTIONS}\nThe company date in Asia/Kolkata is {company_today().isoformat()}."
+    hybrid = personal_carry_forward(message)
+    if hybrid:
+        instructions += "\nThis turn asks about personal carry-forward eligibility. Read both the leave policy and the current earned leave balance."
     citations: dict[str, Citation] = {}
     records: dict[str, ToolResult] = {}
+    earned_balance = None
     call_count = 0
 
     for _ in range(MAX_MODEL_CALLS):
@@ -178,7 +234,10 @@ def run_agent(
         calls = [part.function_call for part in parts if part.function_call is not None]
         if not calls:
             raw = "".join(part.text for part in parts if part.text and not part.thought)
-            return answer_from_plan(raw, citations, records)
+            answer = answer_from_plan(raw, citations, records)
+            if hybrid and answer.status == "answered":
+                return complete_carry_forward(answer, citations, earned_balance, registry, audit, MAX_TOOL_CALLS - call_count)
+            return answer
         if call_count + len(calls) > MAX_TOOL_CALLS:
             return insufficient_answer()
 
@@ -188,6 +247,8 @@ def run_agent(
             call_count += 1
             result, data = execute_tool(call, registry, audit)
             if result is not None:
+                if call.name == "get_leave_balance" and (call.args or {}).get("leave_type") == "earned":
+                    earned_balance = result
                 citations.update((citation.id, citation) for citation in result.citations)
                 if result.text:
                     record_id = f"r{call_count}"
