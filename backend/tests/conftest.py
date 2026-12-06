@@ -24,6 +24,7 @@ def db_engine(seed_database):
         with test_engine.begin() as db:
             assert db.execute(text("SELECT DATABASE()")).scalar_one() == "workflow_ai_test"
             for table in (
+                "tool_call_logs", "chat_messages", "conversations",
                 "document_chunks", "document_versions", "documents",
                 "employee_sessions", "tickets", "leave_requests", "leave_balances",
             ):

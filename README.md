@@ -1,6 +1,6 @@
 # WorkFlow AI
 
-WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets. Phase 3 adds document ingestion and cited knowledge retrieval.
+WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets. Phase 3 adds document ingestion and cited knowledge retrieval. Phase 4 adds grounded chat and controlled tools.
 
 ## Local prerequisites
 
@@ -44,10 +44,11 @@ mysql -u root -p workflow_ai < database/migrations/002_business.sql
 mysql -u root -p workflow_ai < database/seed.sql
 ```
 
-Apply the Phase 3 migration after the business schema. Existing Phase 2 workspaces only need this command.
+Apply the document and chat migrations after the business schema. Existing Phase 3 workspaces only need the chat migration.
 
 ```sh
 mysql -u root -p workflow_ai < database/migrations/003_documents.sql
+mysql -u root -p workflow_ai < database/migrations/004_chat.sql
 ```
 
 The seed adds five fictional employees and leaves existing balances intact. It seeds the current year in Asia/Kolkata. If you want to test a request that spans two years, both years need balances.
@@ -138,6 +139,7 @@ Apply the migration to the test database, then run the suite inside the virtual 
 ```sh
 mysql -u root -p workflow_ai_test < database/migrations/002_business.sql
 mysql -u root -p workflow_ai_test < database/migrations/003_documents.sql
+mysql -u root -p workflow_ai_test < database/migrations/004_chat.sql
 cd backend
 source .venv/bin/activate
 WORKFLOW_RUN_MYSQL_TESTS=1 python -m pytest -q
@@ -180,7 +182,37 @@ python -m scripts.evaluate_retrieval
 
 The 120/24, 160/32, and 200/40 chunking configurations produced the same 11 chunks on this short corpus. At a cutoff of 0.60 both top-k 3 and 5 found evidence for all five calibration questions and returned no results for the three unsupported ones. At 0.65 there was one false positive. The selected 200/40 and top-k 5 configuration at 0.60 found the expected evidence for six of six held-out questions and returned no results for the three unsupported ones. An evidence hit requires a passage containing the expected fact. [MiniLM model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), [Chroma collection configuration](https://cookbook.chromadb.dev/core/collections/)
 
-Phase 3 uses local embeddings and does not call Gemini. The endpoints return passages for Phase 4 to use when composing grounded answers.
+Knowledge search uses local embeddings. Chat uses its eligible passages as policy evidence.
+
+## Phase 4 grounded chat
+
+Configure the Gemini free-plan key in `backend/.env`, apply migration `004_chat.sql`, start the API, and seed the five sample policies. In the [API docs](http://127.0.0.1:8000/docs), sign in as `EMP001` and authorize with the bearer token.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /api/v1/chat` | Send `{"message":"..."}` or continue with `{"conversation_id":123,"message":"..."}` |
+| `GET /api/v1/conversations` | List your conversations |
+| `GET /api/v1/conversations/{conversation_id}` | Read your messages, citations, drafts, and tool activity |
+
+Try these requests with the same optional conversation ID.
+
+1. “What is the company's domestic hotel reimbursement limit?” The answer includes the ₹3,500 passage and its citation.
+2. “How many earned leave days do I have available?” A fresh EMP001 seed has 12.
+3. “How many of those days can I carry forward into next year under company policy?” The answer combines the leave policy with the database's current eligibility calculation of five days.
+
+Gemini chooses tools with validated inputs. It selects citation IDs and record references from the current turn, and the server renders the source passages and database facts. Previous messages provide context for follow-up questions. The API returns an explicit insufficient-evidence or unsupported response when appropriate. The bounded loop permits up to five model calls and eight tool calls per message. It reads at most eight completed messages for conversation context. The current user's ID always comes from the authenticated session. The tool log stores the name, sanitized arguments and outcome, status, and timestamp.
+
+| Tool | Phase 4 behavior |
+| --- | --- |
+| `search_knowledge_base` | Look up current policy evidence |
+| `get_employee_profile` | Read the signed-in employee's profile |
+| `get_leave_balance` | Read current balances and carry-forward eligibility |
+| `list_my_requests` | List the signed-in employee's open requests |
+| `draft_email` | Prepare an unsent draft addressed to the employee's manager |
+| `create_leave_request` | Validate dates and preview the leave request |
+| `create_ticket` | Validate inputs and preview the support ticket |
+
+Chat-based submission and confirmation are Phase 5. Phase 4's automated tests use a scripted model with test MySQL and ChromaDB. Live provider access through `POST /api/v1/chat` requires the configured key.
 
 ## Restart the database in this workspace
 
