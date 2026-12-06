@@ -6,7 +6,7 @@ from app.config import settings
 def create_mysql_engine(database: str):
     return create_engine(
         URL.create(
-            "mysql+pymysql",
+            settings.mysql_engine,
             username=settings.mysql_user,
             password=settings.mysql_password.get_secret_value(),
             host=settings.mysql_host,

@@ -4,7 +4,7 @@ WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation
 
 ## Local prerequisites
 
-Use Python 3.11, Node.js 22.12+ or a newer supported LTS, npm, and a local MySQL Community Server. MySQL 8.4 LTS is the target. The commands below use macOS shell syntax and start from the folder containing this README. Frontend packages go into `frontend/node_modules`, Python packages go into `backend/.venv`, and Chroma and model files go into `backend/storage`.
+Use Python 3.11, Node.js 22.12+ or a newer supported LTS, npm, and a local MySQL Community Server. MySQL 8.4 LTS is the target. The commands below use macOS shell syntax and start from the folder containing this README. Frontend packages go into `frontend/node_modules` and Python packages go into `backend/.venv`. MySQL runs independently. The project keeps the local vector index and embedding model in `backend/storage`.
 
 ## 1. Set up Python
 
@@ -22,7 +22,20 @@ The lock file records the tested Python 3.11 environment. If a pinned wheel is u
 
 ## 2. Set up MySQL
 
-Start your local MySQL server. Apply the schema as a database administrator from the project root.
+Use your existing MySQL server. Copy `backend/.env.example` to `backend/.env` if needed, then fill in the connection settings for your existing database and MySQL account.
+
+```dotenv
+ENGINE=mysql
+NAME=workflow_ai
+USER=workflow_user
+PASSWORD=
+HOST=127.0.0.1
+PORT=3306
+```
+
+`ENGINE` also accepts `mysql+pymysql` or `django.db.backends.mysql`. Edit the short keys in `backend/.env` so macOS shell variables like `USER` can't override them. Existing `MYSQL_*` keys still work. To check the connection and schema, run `./.venv/bin/python -m scripts.check_mysql` from `backend/`.
+
+For a new, dedicated `workflow_ai` database, apply the schema as a database administrator from the project root.
 
 ```sh
 mysql -u root -p < database/schema.sql
@@ -37,7 +50,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE
     ON workflow_ai.* TO 'workflow_user'@'127.0.0.1';
 ```
 
-Set `MYSQL_PASSWORD` in `backend/.env`. Update `MYSQL_HOST` and `MYSQL_PORT` there if your local server uses a different address. The base schema creates the `system_metadata` table. Apply the Phase 2 migration and seed data as the database administrator. Existing Phase 1 workspaces can start with these two commands.
+Update `PASSWORD` in `backend/.env` with your app account's password. The base schema creates the `system_metadata` table. Apply the Phase 2 migration and seed data as the database administrator. Existing Phase 1 workspaces can start with these two commands.
 
 ```sh
 mysql -u root -p workflow_ai < database/migrations/002_business.sql
@@ -252,15 +265,8 @@ Switch to **Vikram · Management** for **Documents**, **All requests**, and **Ac
 
 See the [Phase 7 test report](docs/phase-7-test-report.md) for the observed browser results, independently verifiable answers, security regressions, and reproducible test commands.
 
-## Restart the database in this workspace
+## Local runtime files
 
-The live Phase 1 check used the installed MySQL 9.5 server with its own data directory under `backend/storage/mysql-test` and a loopback listener on port 3307. The workspace's ignored `backend/.env` already points to this server. If the server has stopped, run this from the project root to restart it using the existing project data.
-
-```sh
-ddl_mysql_socket=$(mktemp -d /private/tmp/workflow-mysql.XXXXX)
-mysqld --no-defaults --datadir="$PWD/backend/storage/mysql-test" \
-  --socket="$ddl_mysql_socket/mysql.sock" --bind-address=127.0.0.1 \
-  --port=3307 --skip-name-resolve --mysqlx=OFF
-```
-
-Keep that terminal open while FastAPI is running. On a fresh clone, use the MySQL setup above.
+- `backend/storage/chroma_db` is the searchable vector index. MySQL stores the employee records, workflows, and document metadata. When connecting to a new empty database, use a new `CHROMA_DB_PATH` and re-index the policy documents.
+- `backend/storage/minilm-onnx` caches the local MiniLM model. Its default uses ONNX Runtime. A custom `EMBEDDING_MODEL` can use an optional `sentence-transformers` installation inside the virtual environment.
+- `frontend/.npm-cache` contains downloaded packages and is disposable after installation.

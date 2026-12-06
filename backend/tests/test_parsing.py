@@ -44,8 +44,8 @@ def test_markdown_tracks_nested_headings_and_line_numbers():
 
 def test_plain_text_chunks_keep_overlap_and_line_range():
     [passage] = extract_passages("policy.txt", b"\xef\xbb\xbffirst second\r\nthird fourth fifth")
-    def word_offsets(content, **kwargs):
-        return {"offset_mapping": [(0, 5), (6, 12), (13, 18), (19, 25), (26, 31)]}
+    def word_offsets(_content):
+        return [(0, 5), (6, 12), (13, 18), (19, 25), (26, 31)]
 
     first, second = chunk_passages([passage], word_offsets, size=3, overlap=1)
     assert (first.text, first.line_start, first.line_end) == ("first second\nthird", 1, 2)

@@ -1,12 +1,8 @@
 from bisect import bisect_left
 from dataclasses import dataclass
-from typing import Protocol
+from collections.abc import Callable
 
 from app.rag.parsing import Passage
-
-
-class Tokenizer(Protocol):
-    def __call__(self, text: str, **kwargs) -> dict: ...
 
 
 @dataclass(frozen=True)
@@ -19,16 +15,13 @@ class Chunk:
 
 
 def chunk_passages(
-    passages: list[Passage], tokenizer: Tokenizer, size: int = 200, overlap: int = 40,
+    passages: list[Passage], token_offsets: Callable[[str], list[tuple[int, int]]], size: int = 200, overlap: int = 40,
 ) -> list[Chunk]:
     if not 0 <= overlap < size:
         raise ValueError("Overlap must be nonnegative and smaller than chunk size.")
     chunks = []
     for passage in passages:
-        offsets = tokenizer(
-            passage.text, add_special_tokens=False, return_offsets_mapping=True,
-            return_attention_mask=False, return_token_type_ids=False, truncation=False, verbose=False,
-        )["offset_mapping"]
+        offsets = token_offsets(passage.text)
         newlines = [index for index, char in enumerate(passage.text) if char == "\n"]
         for start in range(0, len(offsets), size - overlap):
             stop = min(start + size, len(offsets))

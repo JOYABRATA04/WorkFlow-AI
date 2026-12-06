@@ -10,7 +10,7 @@ from app.config import settings
 from app.document_schemas import Citation, DocumentInfo
 from app.rag.chunking import chunk_passages
 from app.rag.document_index import DocumentIndex
-from app.rag.embeddings import get_embedding_model
+from app.rag.embeddings import token_offsets
 from app.rag.parsing import extract_passages, upload_filename
 from app.services.errors import InvalidRequest, NotFound, RequestConflict, ServiceUnavailable
 
@@ -55,7 +55,7 @@ class DocumentService:
 
         try:
             try:
-                chunks = chunk_passages(passages, get_embedding_model().tokenizer)
+                chunks = chunk_passages(passages, token_offsets)
                 if not chunks:
                     raise InvalidRequest("No searchable text was found.")
                 self.index.add(version, document_id, name, uploaded_at, chunks)

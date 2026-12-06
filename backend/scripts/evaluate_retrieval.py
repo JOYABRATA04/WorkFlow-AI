@@ -5,7 +5,7 @@ import numpy as np
 
 from app.config import settings
 from app.rag.chunking import chunk_passages
-from app.rag.embeddings import embed_texts, get_embedding_model
+from app.rag.embeddings import embed_texts, token_offsets
 from app.rag.parsing import extract_passages
 
 POLICIES = Path(__file__).resolve().parents[2] / "sample_documents"
@@ -43,10 +43,9 @@ HELD_OUT = (
 
 
 def evaluate(size: int, overlap: int):
-    model = get_embedding_model()
     chunks = [
         (path.name, chunk.text) for path in sorted(POLICIES.glob("*.md"))
-        for chunk in chunk_passages(extract_passages(path.name, path.read_bytes()), model.tokenizer, size, overlap)
+        for chunk in chunk_passages(extract_passages(path.name, path.read_bytes()), token_offsets, size, overlap)
     ]
     vectors = np.asarray(embed_texts([text for _, text in chunks]))
     queries = np.asarray(embed_texts([question.text for question in CALIBRATION + HELD_OUT]))
