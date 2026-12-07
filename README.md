@@ -2,6 +2,12 @@
 
 WorkFlow AI is the DDL Labs internal knowledge assistant and workflow automation assignment. Phase 1 sets up the React/TypeScript dashboard, FastAPI service, MySQL schema, an embedded ChromaDB collection, CPU-based MiniLM embeddings, and a Gemini smoke check. Phase 2 adds employee profiles, demo sessions, leave balances and requests, and support tickets. Phase 3 adds document ingestion and cited knowledge retrieval. Phase 4 adds grounded chat and controlled tools. Phase 5 adds confirmed leave and ticket workflows. Phase 6 integrates the employee and admin web interface.
 
+## Architecture overview
+
+- **Web interface.** The React and TypeScript workspace calls FastAPI for chat, document management, employee requests, and admin activity. FastAPI uses the bearer session to identify the active employee and checks the employee's role on admin routes. [Frontend](frontend/src) · [API routes](backend/app/routes)
+- **Data and retrieval.** MySQL stores employee records, workflow state, chat history, audit logs, and document versions and passages. The ingestion service parses uploads and embeds the chunks locally with MiniLM through ONNX Runtime. ChromaDB stores the vectors for similarity search. MySQL activates a new document version after indexing succeeds. [Database schema and migrations](database) · [RAG code](backend/app/rag)
+- **Chat and workflow.** The FastAPI chat service passes recent conversation context to Gemini. Gemini selects validated tools and references from the current turn, and the server renders cited policy passages and employee records. The chat can stage a leave or ticket proposal. A separate, authenticated confirmation request revalidates it and commits the business record and any manager email draft. [Agent code](backend/app/agent) · [Workflow service](backend/app/services/workflow.py)
+
 ## Local prerequisites
 
 Use Python 3.11, Node.js 22.12+ or a newer supported LTS, npm, and a local MySQL Community Server. MySQL 8.4 LTS is the target. The commands below use macOS shell syntax and start from the folder containing this README. Frontend packages go into `frontend/node_modules` and Python packages go into `backend/.venv`. MySQL runs independently. The project keeps the local vector index and embedding model in `backend/storage`.
@@ -67,9 +73,11 @@ mysql -u root -p workflow_ai < database/migrations/005_workflow.sql
 
 The seed adds five fictional employees and leaves existing balances intact. It seeds the current year in Asia/Kolkata. If you want to test a request that spans two years, both years need balances.
 
-## 3. Configure Gemini for the optional live check
+## 3. Configure Gemini for live chat
 
-Use an [AI Studio API key](https://aistudio.google.com/apikey) from a project on the free plan. Set `GEMINI_API_KEY` in `backend/.env` and confirm the configured `LLM_MODEL` is offered to that project. The current default is `gemini-3.5-flash-lite`. The live check sends a short synthetic prompt. [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)
+**Live Assistant chat requires a valid Gemini API key.** Set `GEMINI_API_KEY` in `backend/.env` and confirm that your project can use the configured `LLM_MODEL`. The default is `gemini-3.5-flash-lite`. [Get an AI Studio API key](https://aistudio.google.com/apikey) · [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)
+
+The standalone Gemini smoke check is optional and sends a short synthetic prompt to verify the key and model. Document indexing, direct knowledge search, and the business APIs run independently of Gemini.
 
 ## 4. Run FastAPI and React
 
@@ -101,7 +109,11 @@ python -m pytest -q
 python -m scripts.check_mysql
 python -m scripts.check_embeddings
 python -m scripts.check_chroma
-# With a configured Gemini key from a free-plan project:
+```
+
+With Gemini configured, these optional checks list the models your key can access and verify inference.
+
+```sh
 python -m scripts.list_models
 python -m scripts.check_gemini
 ```
@@ -264,6 +276,13 @@ Switch to **Vikram · Management** for **Documents**, **All requests**, and **Ac
 ## Phase 7 test results
 
 See the [Phase 7 test report](docs/phase-7-test-report.md) for the observed browser results, independently verifiable answers, security regressions, and reproducible test commands.
+
+## Known limitations
+
+- **Demo authentication.** The employee switcher uses five fictional identities with passwordless demo sign-in. The project has no production identity provider.
+- **Document coverage.** PDF ingestion requires a text layer, and the app does not perform OCR on scanned pages. Uploads are limited to 5 MiB, with a 200-page limit for PDFs. Retrieval quality was evaluated against five sample policies.
+- **Leave and email.** Working days are Monday through Friday in Asia/Kolkata. The leave calculation has no public holiday calendar or automatic year-end carry-forward. Manager notifications are saved as drafts.
+- **Live chat availability.** Gemini availability and quota affect chat. Answers are returned after processing completes, and conversation context is limited to the eight most recent completed messages.
 
 ## Local runtime files
 
